@@ -13,6 +13,7 @@
 credentials.json
 aws-exports.json
 *secrets*.json
+*.local.json
 config.local.*
 .aws/
 

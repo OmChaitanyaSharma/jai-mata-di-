@@ -1,0 +1,373 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#F6F3EC" />
+  <title>RideMesh · KIIT Term-Break Shared Rides</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;700&family=Plus+Jakarta+Sans:wght@400;500;600;700&family=Space+Grotesk:wght@600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="" />
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Top Transit Masthead -->
+    <header class="topbar">
+      <div class="topbar-inner">
+        <div class="brand-cluster">
+          <div class="brand-mark" aria-hidden="true">RM</div>
+          <div>
+            <div class="brand-title">RideMesh</div>
+            <div class="brand-sub">KIIT · BBSR Station · BBI Airport</div>
+          </div>
+        </div>
+
+        <nav class="desktop-nav" aria-label="Primary Navigation">
+          <button class="nav-pill active" data-tab="board" type="button">Departure Board</button>
+          <button class="nav-pill" data-tab="post" type="button">Post a Ride</button>
+          <button class="nav-pill" data-tab="trips" type="button">My Trips &amp; Requests</button>
+        </nav>
+
+        <div class="auth-cluster">
+          <span class="no-pay-badge" title="Coordinate split directly with co-riders">No Payments</span>
+          <button id="authTriggerBtn" class="btn-auth" type="button">Sign In</button>
+        </div>
+      </div>
+    </header>
+
+    <!-- Editorial Hero / Corridor Search Strip -->
+    <section class="hero-strip">
+      <div class="hero-inner">
+        <div class="hero-copy">
+          <span class="eyebrow">TERM-BREAK TRANSIT BOARD · VERIFIED CAMPUS ONLY</span>
+          <h1>Share the corridor, not the full cab fare.</h1>
+          <p>Match with verified hostel peers heading along Patia, Jaydev Vihar, Bhubaneswar Station, or BBI Airport—even for intermediate stops.</p>
+        </div>
+
+        <form id="filterForm" class="corridor-bar" autocomplete="off">
+          <div class="field">
+            <label for="filterOrigin">From Hub</label>
+            <select id="filterOrigin">
+              <option value="">Any Campus / Stop</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="filterDest">To Hub</label>
+            <select id="filterDest">
+              <option value="">Station / Airport / Stop</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="filterDate">Date</label>
+            <input id="filterDate" type="date" />
+          </div>
+          <div class="field-toggle">
+            <label class="check-chip">
+              <input id="filterWomenOnly" type="checkbox" />
+              <span>Women-only</span>
+            </label>
+          </div>
+          <div class="filter-actions">
+            <button class="btn-primary" type="submit">Match Route</button>
+            <button id="resetFiltersBtn" class="btn-ghost" type="button">Reset</button>
+          </div>
+        </form>
+
+        <!-- Departure Window Chips -->
+        <div id="windowChips" class="window-chips" role="tablist" aria-label="Departure windows">
+          <button class="chip active" data-window="" type="button">All Windows</button>
+          <button class="chip" data-window="EARLY_MORNING" type="button">Early 04–08</button>
+          <button class="chip" data-window="MIDDAY" type="button">Midday 08–14</button>
+          <button class="chip" data-window="EVENING" type="button">Evening 14–19</button>
+          <button class="chip" data-window="LATE_NIGHT" type="button">Night 19–24</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- Main Workspace -->
+    <main class="workspace">
+      <!-- TAB: DEPARTURE BOARD + MAP -->
+      <section id="tab-board" class="tab-panel active">
+        <div class="board-grid">
+          <!-- Left / Primary Column: Departure Board Feed -->
+          <div class="board-col">
+            <div class="section-head">
+              <div>
+                <h2 id="boardHeading">Live Departure Board</h2>
+                <p id="boardSummary" class="muted">Loading term-break corridor matches...</p>
+              </div>
+              <button id="openAlertModalBtn" class="btn-outline" type="button">+ Watch Window</button>
+            </div>
+            <div id="ridesList" class="rides-stack" aria-live="polite"></div>
+          </div>
+
+          <!-- Right / Sticky Column: Interactive Corridor Map -->
+          <aside id="mapAside" class="map-col">
+            <div class="map-card">
+              <div class="map-head">
+                <div>
+                  <span class="eyebrow">CORRIDOR &amp; PICKUP INSPECTOR</span>
+                  <h3 id="mapRouteTitle">KIIT → BBSR Transit Corridor</h3>
+                </div>
+                <span id="mapSourceTag" class="mono-tag">AWS Location</span>
+              </div>
+              <div id="corridorMap" class="leaflet-box" aria-label="Interactive transit corridor map"></div>
+              <div id="mapStats" class="map-stats">
+                <div class="stat-cell">
+                  <span class="stat-label">Distance</span>
+                  <strong id="statDist" class="mono-val">-- km</strong>
+                </div>
+                <div class="stat-cell">
+                  <span class="stat-label">Est. Drive</span>
+                  <strong id="statEta" class="mono-val">-- min</strong>
+                </div>
+                <div class="stat-cell">
+                  <span class="stat-label">Est. Cab Split</span>
+                  <strong id="statFare" class="mono-val">-- / rider</strong>
+                </div>
+              </div>
+              <p class="map-footnote">Tap any ride card to trace its corridor and confirmable campus pickup gate.</p>
+            </div>
+          </aside>
+        </div>
+      </section>
+
+      <!-- TAB: POST A RIDE -->
+      <section id="tab-post" class="tab-panel">
+        <div class="single-col">
+          <div class="panel-card">
+            <div class="section-head">
+              <div>
+                <span class="eyebrow">HOST A SHARED CAB OR AUTO</span>
+                <h2>Post Your Term-Break Departure</h2>
+              </div>
+              <span class="no-pay-badge">Estimate Only · No Payments</span>
+            </div>
+
+            <form id="postRideForm" class="form-grid">
+              <div class="field">
+                <label for="postOrigin">Starting Hub</label>
+                <select id="postOrigin" required></select>
+              </div>
+              <div class="field">
+                <label for="postDest">Destination Hub</label>
+                <select id="postDest" required></select>
+              </div>
+              <div class="field span-2">
+                <label for="postPickup">Exact Campus Pickup Point</label>
+                <input id="postPickup" type="text" maxlength="80" placeholder="e.g. KP-7 Main Gate near Security Desk" required />
+              </div>
+              <div class="field">
+                <label for="postDate">Departure Date</label>
+                <input id="postDate" type="date" required />
+              </div>
+              <div class="field">
+                <label for="postTime">Departure Time</label>
+                <input id="postTime" type="time" required />
+              </div>
+              <div class="field">
+                <label for="postSeats">Open Seats (1–6)</label>
+                <input id="postSeats" type="number" min="1" max="6" value="3" required />
+              </div>
+              <div class="field">
+                <label for="postVehicle">Vehicle Type</label>
+                <select id="postVehicle">
+                  <option value="Cab">Cab</option>
+                  <option value="Auto">Auto</option>
+                  <option value="Personal Car">Personal Car</option>
+                </select>
+              </div>
+              <div class="field span-2">
+                <label for="postNotes">Route / Luggage Notes (optional)</label>
+                <input id="postNotes" type="text" maxlength="160" placeholder="e.g. Taking Patia & Jaydev Vihar route, 2 trolley bags fit" />
+              </div>
+              <div class="field span-2">
+                <label for="postContact">Pickup Coordination Note (shown only after approval)</label>
+                <input id="postContact" type="text" maxlength="60" placeholder="e.g. Meet 10 mins early at gate; share PIN" />
+              </div>
+              <div class="field span-2">
+                <label class="check-chip">
+                  <input id="postWomenOnly" type="checkbox" />
+                  <span>Women-only ride preference</span>
+                </label>
+              </div>
+              <div class="span-2 form-submit-row">
+                <button class="btn-primary btn-lg" type="submit">Publish to Departure Board</button>
+              </div>
+            </form>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB: MY TRIPS & APPROVALS -->
+      <section id="tab-trips" class="tab-panel">
+        <div class="trips-layout">
+          <div class="panel-card">
+            <div class="section-head">
+              <div>
+                <span class="eyebrow">HOST APPROVALS &amp; JOIN STATUS</span>
+                <h2>Ride Requests</h2>
+              </div>
+              <button id="refreshActivityBtn" class="btn-ghost" type="button">Refresh</button>
+            </div>
+            <div id="activityContainer" class="stack-gap"></div>
+          </div>
+
+          <div class="panel-card">
+            <div class="section-head">
+              <div>
+                <span class="eyebrow">CONFIRMED CO-RIDERS &amp; SAFETY PIN</span>
+                <h2>Verified Trip Records</h2>
+              </div>
+            </div>
+            <div id="tripRecordsContainer" class="stack-gap"></div>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <!-- Mobile Sticky Thumb-Zone Navigation -->
+    <nav class="mobile-bottom-nav" aria-label="Mobile Navigation">
+      <button class="mob-nav-btn active" data-tab="board" type="button">
+        <span class="mob-ico">☰</span>
+        <span>Board</span>
+      </button>
+      <button class="mob-nav-btn" data-tab="map" type="button">
+        <span class="mob-ico">⌖</span>
+        <span>Map</span>
+      </button>
+      <button class="mob-nav-btn" data-tab="post" type="button">
+        <span class="mob-ico">＋</span>
+        <span>Post</span>
+      </button>
+      <button class="mob-nav-btn" data-tab="trips" type="button">
+        <span class="mob-ico">✓</span>
+        <span>Trips</span>
+      </button>
+    </nav>
+  </div>
+
+  <!-- MODAL: Auth (Cognito + 1-Click Demo Student) -->
+  <div id="authModal" class="modal-backdrop" hidden>
+    <div class="modal-sheet" role="dialog" aria-modal="true" aria-labelledby="authModalTitle">
+      <div class="modal-head">
+        <h3 id="authModalTitle">Campus Verification Sign-In</h3>
+        <button class="modal-close" data-close-modal="authModal" type="button" aria-label="Close">✕</button>
+      </div>
+      <div class="modal-body">
+        <p class="muted">Verified campus accounts keep shared rides safe. Switch demo student personas instantly or sign in with your Cognito campus account.</p>
+
+        <div id="demoPersonasBox" class="demo-box">
+          <div class="eyebrow">INSTANT DEMO ACCOUNTS (FOR EVALUATION)</div>
+          <div id="demoPersonaButtons" class="persona-grid"></div>
+        </div>
+
+        <form id="cognitoLoginForm" class="stack-gap">
+          <div class="field">
+            <label for="loginEmail">Campus Email</label>
+            <input id="loginEmail" type="email" placeholder="name@kiit.ac.in" required />
+          </div>
+          <div class="field">
+            <label for="loginPassword">Password</label>
+            <input id="loginPassword" type="password" placeholder="Enter password" required />
+          </div>
+          <button class="btn-primary" type="submit">Sign In with Cognito</button>
+        </form>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL: Join Ride & Confirm Pickup Point -->
+  <div id="joinModal" class="modal-backdrop" hidden>
+    <div class="modal-sheet" role="dialog" aria-modal="true" aria-labelledby="joinModalTitle">
+      <div class="modal-head">
+        <h3 id="joinModalTitle">Confirm Pickup Point</h3>
+        <button class="modal-close" data-close-modal="joinModal" type="button" aria-label="Close">✕</button>
+      </div>
+      <form id="joinForm" class="modal-body stack-gap">
+        <p id="joinRideSummary" class="muted"></p>
+        <div class="field">
+          <label for="joinPickupHub">Your Pickup Stop</label>
+          <select id="joinPickupHub" required></select>
+        </div>
+        <div class="field">
+          <label for="joinPickupNote">Landmark / Timing Note</label>
+          <input id="joinPickupNote" type="text" maxlength="120" placeholder="e.g. Waiting near Gate 2 with blue backpack" />
+        </div>
+        <button class="btn-primary btn-lg" type="submit">Send Seat Request</button>
+      </form>
+    </div>
+  </div>
+
+  <!-- MODAL: Safety Report -->
+  <div id="reportModal" class="modal-backdrop" hidden>
+    <div class="modal-sheet" role="dialog" aria-modal="true" aria-labelledby="reportModalTitle">
+      <div class="modal-head">
+        <h3 id="reportModalTitle">Report Ride or Safety Issue</h3>
+        <button class="modal-close" data-close-modal="reportModal" type="button" aria-label="Close">✕</button>
+      </div>
+      <form id="reportForm" class="modal-body stack-gap">
+        <p id="reportRideSummary" class="muted"></p>
+        <div class="field">
+          <label for="reportReason">Reason</label>
+          <select id="reportReason" required>
+            <option value="NO_SHOW">No-show at confirmed pickup</option>
+            <option value="UNSAFE_BEHAVIOUR">Unsafe or disrespectful behaviour</option>
+            <option value="ROUTE_DEVIATION">Unexpected route change</option>
+            <option value="FAKE_LISTING">Fake or misleading ride listing</option>
+            <option value="OTHER">Other safety concern</option>
+          </select>
+        </div>
+        <div class="field">
+          <label for="reportDetails">Details (logged to DynamoDB &amp; SNS alert)</label>
+          <textarea id="reportDetails" rows="3" maxlength="400" placeholder="Describe what happened..." required></textarea>
+        </div>
+        <button class="btn-danger btn-lg" type="submit">Submit Safety Report</button>
+      </form>
+    </div>
+  </div>
+
+  <!-- MODAL: Watchlist Alert -->
+  <div id="alertModal" class="modal-backdrop" hidden>
+    <div class="modal-sheet" role="dialog" aria-modal="true" aria-labelledby="alertModalTitle">
+      <div class="modal-head">
+        <h3 id="alertModalTitle">Departure Window Alert</h3>
+        <button class="modal-close" data-close-modal="alertModal" type="button" aria-label="Close">✕</button>
+      </div>
+      <form id="alertForm" class="modal-body stack-gap">
+        <p class="muted">Get notified via SQS + SNS when a verified student posts a ride matching your corridor and window.</p>
+        <div class="field">
+          <label for="alertOrigin">From Hub</label>
+          <select id="alertOrigin" required></select>
+        </div>
+        <div class="field">
+          <label for="alertDest">To Hub</label>
+          <select id="alertDest" required></select>
+        </div>
+        <div class="field">
+          <label for="alertDate">Travel Date</label>
+          <input id="alertDate" type="date" required />
+        </div>
+        <div class="field">
+          <label for="alertWindow">Departure Window</label>
+          <select id="alertWindow" required>
+            <option value="EARLY_MORNING">Early Morning (04:00 - 07:59)</option>
+            <option value="MIDDAY">Midday (08:00 - 13:59)</option>
+            <option value="EVENING">Evening (14:00 - 18:59)</option>
+            <option value="LATE_NIGHT">Late Night (19:00 - 23:59)</option>
+          </select>
+        </div>
+        <button class="btn-primary btn-lg" type="submit">Save Window Watch</button>
+      </form>
+    </div>
+  </div>
+
+  <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
+  <script src="./config.js"></script>
+  <script src="./app.js"></script>
+</body>
+</html>

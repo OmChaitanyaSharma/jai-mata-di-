@@ -8,17 +8,17 @@ Students leaving campus for Bhubaneswar Railway Station or BBI Airport often pay
 
 ## Core Features
 
-- **Verified Campus Accounts:** Sign in via Amazon Cognito (includes a pre-seeded demo student account for evaluation).
-- **Term-Break Departure Board:** Browse and filter rides grouped by date and departure window.
-- **Route Corridor Matching:** Match rides that share overlapping waypoints, not only identical start and end points, using Python matching logic and Amazon Location Service.
-- **Pickup Point Confirmation:** Select and confirm campus pickup points on an interactive map, with split-fare estimates (no in-app payments).
-- **Trip Record and Report Option:** Create a shared trip record once matched and submit safety reports stored in DynamoDB and routed through SQS and SNS.
+- **Verified Campus Accounts:** Sign in via Amazon Cognito (includes pre-seeded demo student accounts for evaluation).
+- **Term-Break Departure Board:** Browse and filter rides grouped by date and departure window (`Early 04-08`, `Midday 08-14`, `Evening 14-19`, `Late Night 19-24`).
+- **Route Corridor Matching:** Match rides that share overlapping waypoints along KIIT, Patia, Jaydev Vihar, BBSR Station, and BBI Airport using Python corridor projection and Amazon Location Service.
+- **Pickup Point Confirmation:** Select and confirm campus pickup gates on an interactive Leaflet map with split-fare estimates (no in-app payments).
+- **Trip Record and Safety Reporting:** Generate a verified Trip Record with a pickup PIN after host approval, trigger live SOS alerts, or submit safety reports stored in DynamoDB and routed through SQS and SNS.
 
 ## Architecture
 
 ```mermaid
 flowchart LR
-    U[Student Browser] --> CF[CloudFront + S3 Static Web App]
+    U[Student Browser / Phone] --> CF[CloudFront + S3 Static Web App]
     U -->|JWT Auth| COG[Amazon Cognito]
     CF -->|HTTPS + JWT| APIGW[API Gateway HTTP API]
     APIGW --> L_API[AWS Lambda Python API]
@@ -27,33 +27,53 @@ flowchart LR
     L_API --> SQS[Amazon SQS Queue]
     SQS --> L_WRK[AWS Lambda Worker]
     L_WRK --> SNS[Amazon SNS Alerts]
+    L_WRK --> S3R[(Amazon S3 Trip Records)]
     L_API --> CW[CloudWatch Logs]
 ```
 
 ## AWS Services Used (`eu-north-1`)
 
-- **Amazon S3 and Amazon CloudFront:** Serves the static frontend over HTTPS.
-- **Amazon Cognito:** Handles campus student sign-up, sign-in, and JWT verification.
-- **Amazon API Gateway (HTTP API):** Routes API calls with a Cognito JWT authorizer, throttling, and strict CORS.
-- **AWS Lambda (Python 3.12):** Runs route-corridor matching, fare-split estimates, atomic seat confirmation, trip records, and safety reports.
-- **Amazon DynamoDB:** Stores rides, join requests, trip records, safety reports, and cached route data.
-- **Amazon Location Service:** Computes route distance, duration, and coordinates between pickup points and destinations.
-- **Amazon SQS and Amazon SNS:** Processes asynchronous match alerts and safety notifications.
+- **Amazon S3 & Amazon CloudFront:** Hosts the mobile-first static frontend behind Origin Access Control (OAC) over HTTPS and archives confirmed Trip Records.
+- **Amazon Cognito:** Manages campus user authentication and issues JWT tokens.
+- **Amazon API Gateway (HTTP API):** Routes API calls with a Cognito JWT authorizer, rate throttling, and strict CORS.
+- **AWS Lambda (Python 3.12):** Runs the API (`ridemesh-api`) and async SQS worker (`ridemesh-worker`).
+- **Amazon DynamoDB:** Single-table storage (`ridemesh-data`) for rides, requests, trip records, safety reports, watchlist alerts, and cached routes.
+- **Amazon Location Service:** Computes route distance, duration, and polyline geometry (cached in DynamoDB).
+- **Amazon SQS & Amazon SNS:** Processes asynchronous departure-window matches, pickup confirmations, safety reports, and trip SOS alerts.
 
 ## Security Design
 
-- No `.env` files, AWS access keys, or credentials are stored in this repository.
-- Backend handlers derive caller identity exclusively from verified Cognito JWT claims (`sub`, `email`).
-- Seat updates use DynamoDB conditional writes to prevent overbooking races.
-- API Gateway enforces route throttling and restrictive CORS origins.
+- Zero `.env` files, AWS keys, or credentials stored in the repository.
+- Backend derives caller identity strictly from verified Cognito JWT claims (`sub`, `email`).
+- Seat confirmations execute inside atomic DynamoDB transactions (`TransactWriteItems`) with conditional seat checks.
+- Trip Records and SOS triggers enforce participant-only authorization (`403 Forbidden` for non-participants).
+- Frontend renders all user-supplied text via `textContent` (no `innerHTML`).
 
-## Tech Stack
+## Tech Stack, Libraries & AI Tools
 
 - **Backend:** Python 3.12, `boto3`
-- **Frontend:** HTML, CSS, JavaScript, Leaflet
-- **Infrastructure:** Python `boto3` deployment scripts (`infra/deploy.py`, `infra/cleanup.py`)
+- **Frontend:** HTML5, CSS3 (mobile-first responsive), Vanilla ES6 JavaScript, Leaflet (`1.9.4`)
+- **Infrastructure:** Python `boto3` scripts (`infra/deploy.py`, `infra/cleanup.py`)
+- **AI Tools Used:** Antigravity coding assistant for architecture review, implementation, and security verification.
 
-## Setup
+## Setup & Deployment
 
-1. Configure AWS CLI locally (`aws configure`) for region `eu-north-1` without storing credentials inside the repository.
-2. Deployment and run steps will be added once `infra/deploy.py`, `backend/`, and `frontend/` are implemented.
+### Local Run & Tests
+
+```bash
+python -m unittest discover -s tests -p "test_*.py" -v
+python backend/local_server.py
+# Open http://127.0.0.1:8000 (or set HOST=0.0.0.0 to test from a phone on the same Wi-Fi)
+```
+
+### Deploy to AWS (`eu-north-1`)
+
+1. Configure AWS CLI locally (`aws configure`) for region `eu-north-1`.
+2. Deploy all AWS services and upload the frontend:
+   ```bash
+   python infra/deploy.py --alert-email your-email@example.com
+   ```
+3. Keep services live until after the night of 16 December, then delete all resources:
+   ```bash
+   python infra/cleanup.py
+   ```
