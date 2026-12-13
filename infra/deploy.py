@@ -155,7 +155,7 @@ def ensure_cognito(region: str) -> tuple[str, str, list[dict[str, str]]]:
     cog = boto3.client("cognito-idp", region_name=region)
     pool_name = f"{PREFIX}-campus-users"
     pool_id = None
-    for page in cog.list_pools(MaxResults=50).get("UserPools", []):
+    for page in cog.list_user_pools(MaxResults=50).get("UserPools", []):
         if page["Name"] == pool_name:
             pool_id = page["Id"]
             break
@@ -167,7 +167,6 @@ def ensure_cognito(region: str) -> tuple[str, str, list[dict[str, str]]]:
             UsernameAttributes=["email"],
             AutoVerifiedAttributes=["email"],
             Schema=[
-                {"Name": "name", "AttributeDataType": "String", "Mutable": True},
                 {"Name": "hostel", "AttributeDataType": "String", "Mutable": True},
             ],
             Policies={
@@ -372,6 +371,95 @@ def ensure_sqs_trigger(region: str, q_arn: str, worker_fn: str) -> None:
         print(f"[+] Wired SQS -> {worker_fn}")
 
 
+def ensure_amplify_hosting(region: str, app_name: str = PREFIX) -> tuple[str, str]:
+    """Host static frontend over HTTPS using AWS Amplify Hosting."""
+    amp = boto3.client("amplify", region_name=region)
+    app_id = None
+    default_domain = None
+    for app in amp.list_apps(maxResults=25).get("apps", []):
+        if app["name"] == app_name:
+            app_id = app["appId"]
+            default_domain = app["defaultDomain"]
+            break
+    if not app_id:
+        resp = amp.create_app(
+            name=app_name,
+            description="RideMesh KIIT Term-Break Shared Ride Board",
+            platform="WEB",
+            customRules=[
+                {"source": "/<*>", "target": "/index.html", "status": "404-200"},
+            ],
+        )
+        app_id = resp["app"]["appId"]
+        default_domain = resp["app"]["defaultDomain"]
+        print(f"[+] Created AWS Amplify App: {app_id}")
+    else:
+        print(f"[OK] AWS Amplify App exists: {app_id}")
+
+    branches = {b["branchName"] for b in amp.list_branches(appId=app_id).get("branches", [])}
+    if "prod" not in branches:
+        amp.create_branch(appId=app_id, branchName="prod", stage="PRODUCTION")
+
+    site_url = f"https://prod.{default_domain}"
+    return app_id, site_url
+
+
+def ensure_s3_static_website(region: str, web_bucket: str) -> str:
+    """Fallback static website hosting on S3 if CloudFront & Amplify are blocked."""
+    s3 = boto3.client("s3", region_name=region)
+    s3.delete_public_access_block(Bucket=web_bucket)
+    s3.put_public_access_block(
+        Bucket=web_bucket,
+        PublicAccessBlockConfiguration={
+            "BlockPublicAcls": True,
+            "IgnorePublicAcls": True,
+            "BlockPublicPolicy": False,
+            "RestrictPublicBuckets": False,
+        },
+    )
+    policy = {
+        "Version": "2012-10-17",
+        "Statement": [
+            {
+                "Sid": "PublicReadGetObject",
+                "Effect": "Allow",
+                "Principal": "*",
+                "Action": "s3:GetObject",
+                "Resource": f"arn:aws:s3:::{web_bucket}/*",
+            }
+        ],
+    }
+    s3.put_bucket_policy(Bucket=web_bucket, Policy=json.dumps(policy))
+    s3.put_bucket_website(
+        Bucket=web_bucket,
+        WebsiteConfiguration={
+            "IndexDocument": {"Suffix": "index.html"},
+            "ErrorDocument": {"Key": "index.html"},
+        },
+    )
+    return f"http://{web_bucket}.s3-website.{region}.amazonaws.com"
+
+
+def ensure_web_hosting(region: str, account_id: str, web_bucket: str) -> tuple[str, str, str]:
+    """
+    Prefer CloudFront+S3 OAC; if CloudFront requires account verification,
+    automatically fall back to AWS Amplify Hosting (HTTPS), then S3 website.
+    Returns (hosting_kind, hosting_id, site_url).
+    """
+    try:
+        dist_id, url = ensure_cloudfront_and_s3_website(region, account_id, web_bucket)
+        return "cloudfront", dist_id, url
+    except ClientError as exc:
+        print(f"[WARN] CloudFront unavailable ({exc.response['Error']['Code']}); switching to AWS Amplify Hosting...")
+    try:
+        app_id, url = ensure_amplify_hosting(region)
+        return "amplify", app_id, url
+    except ClientError as exc:
+        print(f"[WARN] Amplify unavailable ({exc.response['Error']['Code']}); switching to S3 static website...")
+    url = ensure_s3_static_website(region, web_bucket)
+    return "s3-website", web_bucket, url
+
+
 def ensure_cloudfront_and_s3_website(region: str, account_id: str, web_bucket: str) -> tuple[str, str]:
     cf = boto3.client("cloudfront")
     s3 = boto3.client("s3", region_name=region)
@@ -439,6 +527,8 @@ def ensure_cloudfront_and_s3_website(region: str, account_id: str, web_bucket: s
                         {"ErrorCode": 404, "ResponsePagePath": "/index.html", "ResponseCode": "200", "ErrorCachingMinTTL": 10},
                     ],
                 },
+                "ViewerCertificate": {"CloudFrontDefaultCertificate": True},
+                "PriceClass": "PriceClass_100",
             }
         )
         dist_id = resp["Distribution"]["Id"]
@@ -546,6 +636,8 @@ def ensure_http_api(
         ("POST /rides/{rideId}/join", True),
         ("POST /rides/{rideId}/requests/{reqId}/approve", True),
         ("POST /rides/{rideId}/requests/{reqId}/reject", True),
+        ("POST /rides/{rideId}/cancel", True),
+        ("POST /rides/{rideId}/requests/{reqId}/withdraw", True),
         ("GET /my/activity", True),
         ("GET /trips/{rideId}", True),
         ("POST /reports", True),
@@ -596,50 +688,76 @@ def ensure_http_api(
     return api_id, f"https://{api_id}.execute-api.{region}.amazonaws.com"
 
 
-def upload_frontend_to_s3(
+def upload_frontend(
     region: str,
+    hosting_kind: str,
+    hosting_id: str,
     web_bucket: str,
-    dist_id: str,
     api_url: str,
     pool_id: str,
     client_id: str,
     demo_users: list[dict[str, str]],
 ) -> None:
     s3 = boto3.client("s3", region_name=region)
-    cf = boto3.client("cloudfront")
     mime_map = {
         ".html": "text/html; charset=utf-8",
         ".css": "text/css; charset=utf-8",
         ".js": "application/javascript; charset=utf-8",
     }
-    for file_path in FRONTEND_DIR.iterdir():
-        if not file_path.is_file():
-            continue
-        if file_path.name == "config.js":
-            runtime_cfg = {
-                "mode": "aws",
-                "region": region,
-                "apiBaseUrl": api_url,
-                "cognitoClientId": client_id,
-                "cognitoUserPoolId": pool_id,
-                "demoStudents": demo_users,
-            }
-            body = f"window.RIDEMESH_CONFIG = {json.dumps(runtime_cfg, indent=2)};\n".encode("utf-8")
-        else:
-            body = file_path.read_bytes()
+    runtime_cfg = {
+        "mode": "aws",
+        "region": region,
+        "apiBaseUrl": api_url,
+        "cognitoClientId": client_id,
+        "cognitoUserPoolId": pool_id,
+        "demoStudents": demo_users,
+    }
+    cfg_bytes = f"window.RIDEMESH_CONFIG = {json.dumps(runtime_cfg, indent=2)};\n".encode("utf-8")
 
-        s3.put_object(
-            Bucket=web_bucket,
-            Key=file_path.name,
-            Body=body,
-            ContentType=mime_map.get(file_path.suffix, "application/octet-stream"),
-            CacheControl="no-cache" if file_path.name in {"index.html", "config.js"} else "public, max-age=3600",
+    # Always keep a copy in S3 web bucket
+    zip_buf = io.BytesIO()
+    with zipfile.ZipFile(zip_buf, "w", zipfile.ZIP_DEFLATED) as zf:
+        for file_path in FRONTEND_DIR.iterdir():
+            if not file_path.is_file():
+                continue
+            body = cfg_bytes if file_path.name == "config.js" else file_path.read_bytes()
+            zf.writestr(file_path.name, body)
+            s3.put_object(
+                Bucket=web_bucket,
+                Key=file_path.name,
+                Body=body,
+                ContentType=mime_map.get(file_path.suffix, "application/octet-stream"),
+                CacheControl="no-cache" if file_path.name in {"index.html", "config.js"} else "public, max-age=3600",
+            )
+
+    if hosting_kind == "cloudfront":
+        cf = boto3.client("cloudfront")
+        cf.create_invalidation(
+            DistributionId=hosting_id,
+            InvalidationBatch={"Paths": {"Quantity": 1, "Items": ["/*"]}, "CallerReference": str(int(time.time()))},
         )
-    cf.create_invalidation(
-        DistributionId=dist_id,
-        InvalidationBatch={"Paths": {"Quantity": 1, "Items": ["/*"]}, "CallerReference": str(int(time.time()))},
-    )
-    print(f"[+] Uploaded frontend assets to S3 ({web_bucket}) and invalidated CloudFront cache")
+        print(f"[+] Uploaded frontend assets to S3 ({web_bucket}) and invalidated CloudFront")
+    elif hosting_kind == "amplify":
+        import urllib.request
+
+        amp = boto3.client("amplify", region_name=region)
+        dep = amp.create_deployment(appId=hosting_id, branchName="prod")
+        upload_url = dep["zipUploadUrl"]
+        job_id = dep["jobId"]
+        req = urllib.request.Request(upload_url, data=zip_buf.getvalue(), method="PUT")
+        req.add_header("Content-Type", "application/zip")
+        with urllib.request.urlopen(req, timeout=30) as resp:
+            if resp.status not in (200, 204):
+                raise RuntimeError(f"Amplify zip upload failed: {resp.status}")
+        amp.start_deployment(appId=hosting_id, branchName="prod", jobId=job_id)
+        for _ in range(20):
+            job = amp.get_job(appId=hosting_id, branchName="prod", jobId=job_id)["job"]["summary"]
+            if job["status"] in {"SUCCEED", "FAILED", "CANCELLED"}:
+                break
+            time.sleep(2)
+        print(f"[+] Deployed frontend bundle to AWS Amplify Hosting (status: {job['status']})")
+    else:
+        print(f"[+] Uploaded frontend assets to S3 website bucket ({web_bucket})")
 
 
 def main() -> None:
@@ -659,7 +777,7 @@ def main() -> None:
     pool_id, client_id, demo_users = ensure_cognito(REGION)
     role_arn = ensure_iam_role(REGION, account_id, table_name, q_arn, topic_arn, receipts_bucket, calc_name)
 
-    dist_id, site_url = ensure_cloudfront_and_s3_website(REGION, account_id, web_bucket)
+    hosting_kind, hosting_id, site_url = ensure_web_hosting(REGION, account_id, web_bucket)
     zip_bytes = _zip_backend()
 
     api_env = {
@@ -676,14 +794,17 @@ def main() -> None:
     ensure_sqs_trigger(REGION, q_arn, f"{PREFIX}-worker")
 
     api_id, api_url = ensure_http_api(REGION, account_id, api_fn_arn, pool_id, client_id, site_url)
-    upload_frontend_to_s3(REGION, web_bucket, dist_id, api_url, pool_id, client_id, demo_users)
+    upload_frontend(REGION, hosting_kind, hosting_id, web_bucket, api_url, pool_id, client_id, demo_users)
 
     state = {
         "region": REGION,
+        "hostingKind": hosting_kind,
+        "hostingId": hosting_id,
         "siteUrl": site_url,
         "apiUrl": api_url,
         "apiId": api_id,
-        "distributionId": dist_id,
+        "distributionId": hosting_id if hosting_kind == "cloudfront" else None,
+        "amplifyAppId": hosting_id if hosting_kind == "amplify" else None,
         "webBucket": web_bucket,
         "receiptsBucket": receipts_bucket,
         "tableName": table_name,

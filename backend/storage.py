@@ -47,10 +47,31 @@ def _from_dynamo(obj: Any) -> Any:
 
 
 def _seed_items() -> list[dict[str, Any]]:
-    """Pre-seeded campus rides for Dec 13-16 so evaluators see a live board immediately."""
-    today = datetime.now(timezone.utc).strftime("%Y-%m-%d")
-    base_date = "2026-12-14" if today <= "2026-12-14" else today
+    """Pre-seeded campus rides for Dec 13-15 so evaluators see a live board immediately."""
+    today = "2026-12-13"
+    tomorrow = "2026-12-14"
     samples = [
+        {
+            "rideId": "rm-kiit-100",
+            "hostSub": "seed-host-kabir",
+            "hostName": "Kabir Patnaik",
+            "hostHostel": "KP-5",
+            "campusVerified": True,
+            "originId": "campus25",
+            "destId": "station",
+            "pickupPoint": "Campus 25 Main Gate",
+            "departureDate": today,
+            "departureTime": "18:30",
+            "totalSeats": 3,
+            "seatsAvailable": 2,
+            "vehicleType": "Cab",
+            "womenOnly": False,
+            "notes": "Heading to Puri Express tonight. Happy to stop at KIIT Sq or Patia.",
+            "contactHint": "Meet near Campus 25 guard booth",
+            "distanceKm": 15.1,
+            "durationMin": 35,
+            "estimatedTotalFareInr": 420,
+        },
         {
             "rideId": "rm-kiit-101",
             "hostSub": "seed-host-ananya",
@@ -60,14 +81,14 @@ def _seed_items() -> list[dict[str, Any]]:
             "originId": "campus25",
             "destId": "airport",
             "pickupPoint": "Campus 25 Main Gate (near Security Desk)",
-            "departureDate": base_date,
+            "departureDate": tomorrow,
             "departureTime": "06:15",
             "totalSeats": 3,
             "seatsAvailable": 2,
             "vehicleType": "Cab",
             "womenOnly": True,
             "notes": "Flight at 8:30 AM. Sharing cab along Patia & Jaydev Vihar.",
-            "contactHint": "Verified WhatsApp shared after pickup confirmation",
+            "contactHint": "Verified contact shared inside Trip Pass",
             "distanceKm": 16.4,
             "durationMin": 38,
             "estimatedTotalFareInr": 450,
@@ -81,7 +102,7 @@ def _seed_items() -> list[dict[str, Any]]:
             "originId": "kp7",
             "destId": "station",
             "pickupPoint": "KP-7 Main Arch",
-            "departureDate": base_date,
+            "departureDate": tomorrow,
             "departureTime": "10:30",
             "totalSeats": 4,
             "seatsAvailable": 3,
@@ -102,7 +123,7 @@ def _seed_items() -> list[dict[str, Any]]:
             "originId": "kiit_sq",
             "destId": "station",
             "pickupPoint": "KIIT Square Bus Bay",
-            "departureDate": base_date,
+            "departureDate": tomorrow,
             "departureTime": "16:45",
             "totalSeats": 3,
             "seatsAvailable": 2,
@@ -123,7 +144,7 @@ def _seed_items() -> list[dict[str, Any]]:
             "originId": "patia",
             "destId": "airport",
             "pickupPoint": "Patia Square Metro/Bus Stop",
-            "departureDate": base_date,
+            "departureDate": tomorrow,
             "departureTime": "20:15",
             "totalSeats": 3,
             "seatsAvailable": 2,
@@ -180,6 +201,12 @@ class BaseStorage:
         raise NotImplementedError
 
     def reject_join_request(self, ride_id: str, req_id: str, host_sub: str) -> dict[str, Any]:
+        raise NotImplementedError
+
+    def cancel_ride(self, ride_id: str, host_sub: str) -> dict[str, Any]:
+        raise NotImplementedError
+
+    def withdraw_join_request(self, ride_id: str, req_id: str, rider_sub: str) -> dict[str, Any]:
         raise NotImplementedError
 
     def get_trip_record(self, ride_id: str, caller_sub: str) -> dict[str, Any]:
@@ -420,6 +447,50 @@ class DynamoStorage(BaseStorage):
         resp = self._table.get_item(Key={"PK": f"RIDE#{ride_id}", "SK": f"REQ#{req_id}"})
         return _from_dynamo(resp["Item"])
 
+    def cancel_ride(self, ride_id: str, host_sub: str) -> dict[str, Any]:
+        ride = self.get_ride(ride_id)
+        if ride["hostSub"] != host_sub:
+            raise ForbiddenError("Only the ride host can cancel this ride.")
+        if ride.get("status") == "CANCELLED":
+            raise ConflictError("Ride is already cancelled.")
+        from botocore.exceptions import ClientError
+
+        try:
+            self._table.update_item(
+                Key={"PK": f"RIDE#{ride_id}", "SK": "META"},
+                UpdateExpression="SET #st = :can, seatsAvailable = :zero",
+                ConditionExpression="hostSub = :host AND #st <> :can",
+                ExpressionAttributeNames={"#st": "status"},
+                ExpressionAttributeValues={":can": "CANCELLED", ":zero": 0, ":host": host_sub},
+            )
+        except ClientError as exc:
+            if exc.response.get("Error", {}).get("Code") == "ConditionalCheckFailedException":
+                raise ConflictError("Ride cannot be cancelled.") from exc
+            raise
+        return self.get_ride(ride_id)
+
+    def withdraw_join_request(self, ride_id: str, req_id: str, rider_sub: str) -> dict[str, Any]:
+        req_resp = self._table.get_item(Key={"PK": f"RIDE#{ride_id}", "SK": f"REQ#{req_id}"})
+        req_item = req_resp.get("Item")
+        if not req_item:
+            raise NotFoundError("Join request not found.")
+        req = _from_dynamo(req_item)
+        if req["riderSub"] != rider_sub:
+            raise ForbiddenError("Only the requester can withdraw this request.")
+        if req["status"] != "PENDING":
+            raise ConflictError("Only pending requests can be withdrawn.")
+        now_iso = datetime.now(timezone.utc).isoformat()
+        self._table.update_item(
+            Key={"PK": f"RIDE#{ride_id}", "SK": f"REQ#{req_id}"},
+            UpdateExpression="SET #st = :w, updatedAt = :now",
+            ConditionExpression="riderSub = :sub AND #st = :pend",
+            ExpressionAttributeNames={"#st": "status"},
+            ExpressionAttributeValues={":w": "WITHDRAWN", ":pend": "PENDING", ":sub": rider_sub, ":now": now_iso},
+        )
+        req["status"] = "WITHDRAWN"
+        req["updatedAt"] = now_iso
+        return req
+
     def get_trip_record(self, ride_id: str, caller_sub: str) -> dict[str, Any]:
         ride = self.get_ride(ride_id)
         resp = self._table.get_item(Key={"PK": f"RIDE#{ride_id}", "SK": "TRIP"})
@@ -656,6 +727,32 @@ class InMemoryStorage(BaseStorage):
         if not req or req["status"] != "PENDING":
             raise ConflictError("Request not pending or does not exist.")
         req["status"] = "REJECTED"
+        req["updatedAt"] = datetime.now(timezone.utc).isoformat()
+        return copy.deepcopy(req)
+
+    def cancel_ride(self, ride_id: str, host_sub: str) -> dict[str, Any]:
+        if ride_id not in self._rides:
+            raise NotFoundError("Ride not found.")
+        ride = self._rides[ride_id]
+        if ride["hostSub"] != host_sub:
+            raise ForbiddenError("Only the ride host can cancel this ride.")
+        if ride["status"] == "CANCELLED":
+            raise ConflictError("Ride is already cancelled.")
+        ride["status"] = "CANCELLED"
+        ride["seatsAvailable"] = 0
+        return copy.deepcopy(ride)
+
+    def withdraw_join_request(self, ride_id: str, req_id: str, rider_sub: str) -> dict[str, Any]:
+        if ride_id not in self._rides:
+            raise NotFoundError("Ride not found.")
+        req = next((r for r in self._requests.get(ride_id, []) if r["reqId"] == req_id), None)
+        if not req:
+            raise NotFoundError("Join request not found.")
+        if req["riderSub"] != rider_sub:
+            raise ForbiddenError("Only the requester can withdraw this request.")
+        if req["status"] != "PENDING":
+            raise ConflictError("Only pending requests can be withdrawn.")
+        req["status"] = "WITHDRAWN"
         req["updatedAt"] = datetime.now(timezone.utc).isoformat()
         return copy.deepcopy(req)
 

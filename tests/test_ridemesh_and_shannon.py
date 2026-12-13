@@ -198,6 +198,30 @@ class RideMeshAndShannonTests(unittest.TestCase):
             self.assertNotIn("contactHint", r)
             self.assertNotIn("hostSub", r)
 
+        # 6. CWE-639: Non-owner cannot withdraw Ananya's request or cancel Aarav's ride
+        s_wd_deny, _ = _call(
+            "POST",
+            f"/rides/{rid}/requests/{req['request']['reqId']}/withdraw",
+            token="demo-student-rohan",
+        )
+        self.assertEqual(s_wd_deny, 403)
+
+        s_can_deny, _ = _call("POST", f"/rides/{rid}/cancel", token="demo-student-rohan")
+        self.assertEqual(s_can_deny, 403)
+
+        # Owner CAN withdraw own request and host CAN cancel own ride
+        s_wd_ok, wd_body = _call(
+            "POST",
+            f"/rides/{rid}/requests/{req['request']['reqId']}/withdraw",
+            token="demo-student-ananya",
+        )
+        self.assertEqual(s_wd_ok, 200)
+        self.assertEqual(wd_body["request"]["status"], "WITHDRAWN")
+
+        s_can_ok, can_body = _call("POST", f"/rides/{rid}/cancel", token="demo-student-aarav")
+        self.assertEqual(s_can_ok, 200)
+        self.assertEqual(can_body["ride"]["status"], "CANCELLED")
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

@@ -18,7 +18,7 @@
       <div class="topbar-inner">
         <div class="brand-cluster">
           <div class="brand-mark" aria-hidden="true">RM</div>
-          <div>
+          <div class="brand-text">
             <div class="brand-title">RideMesh</div>
             <div class="brand-sub">KIIT · BBSR Station · BBI Airport</div>
           </div>
@@ -27,23 +27,51 @@
         <nav class="desktop-nav" aria-label="Primary Navigation">
           <button class="nav-pill active" data-tab="board" type="button">Departure Board</button>
           <button class="nav-pill" data-tab="post" type="button">Post a Ride</button>
-          <button class="nav-pill" data-tab="trips" type="button">My Trips &amp; Requests</button>
+          <button class="nav-pill" data-tab="trips" type="button">My Trips</button>
+          <button class="nav-pill" data-tab="safety" type="button">Safety &amp; Guide</button>
         </nav>
 
         <div class="auth-cluster">
+          <button class="safety-quick-btn" data-tab="safety" type="button" title="Safety & How It Works">Safety</button>
           <span class="no-pay-badge" title="Coordinate split directly with co-riders">No Payments</span>
           <button id="authTriggerBtn" class="btn-auth" type="button">Sign In</button>
         </div>
       </div>
     </header>
 
-    <!-- Editorial Hero / Corridor Search Strip -->
-    <section class="hero-strip">
+    <!-- Editorial Hero & Mobile-Collapsible Corridor Matcher -->
+    <section id="heroStrip" class="hero-strip">
       <div class="hero-inner">
-        <div class="hero-copy">
-          <span class="eyebrow">TERM-BREAK TRANSIT BOARD · VERIFIED CAMPUS ONLY</span>
-          <h1>Share the corridor, not the full cab fare.</h1>
-          <p>Match with verified hostel peers heading along Patia, Jaydev Vihar, Bhubaneswar Station, or BBI Airport—even for intermediate stops.</p>
+        <div class="hero-top-row">
+          <div class="hero-copy">
+            <span class="eyebrow">TERM-BREAK TRANSIT BOARD · VERIFIED CAMPUS ONLY</span>
+            <h1>Share the corridor, not the full cab fare.</h1>
+            <p class="hero-desc">Match with verified hostel peers along Patia, Jaydev Vihar, Bhubaneswar Station, or BBI Airport—including intermediate pickup stops.</p>
+          </div>
+
+          <div class="kpi-strip" aria-label="Board Summary">
+            <div class="kpi-box">
+              <span class="kpi-label">Rides</span>
+              <strong id="kpiRides" class="mono-val">--</strong>
+            </div>
+            <div class="kpi-box">
+              <span class="kpi-label">Open Seats</span>
+              <strong id="kpiSeats" class="mono-val">--</strong>
+            </div>
+            <div class="kpi-box">
+              <span class="kpi-label">Payments</span>
+              <strong class="mono-val">None</strong>
+            </div>
+          </div>
+        </div>
+
+        <!-- Mobile Filter Bar Toggle -->
+        <div class="mobile-filter-toggle-row">
+          <button id="toggleFiltersBtn" class="btn-outline filter-toggle-btn" type="button" aria-expanded="false">
+            <span id="filterToggleLabel">Filter Corridor &amp; Date</span>
+            <span id="filterActiveCount" class="mono-tag">All</span>
+          </button>
+          <button id="openAlertModalBtnMob" class="btn-outline" type="button">+ Watch</button>
         </div>
 
         <form id="filterForm" class="corridor-bar" autocomplete="off">
@@ -91,19 +119,19 @@
       <!-- TAB: DEPARTURE BOARD + MAP -->
       <section id="tab-board" class="tab-panel active">
         <div class="board-grid">
-          <!-- Left / Primary Column: Departure Board Feed -->
+          <!-- Primary Column: Grouped Term-Break Departure Board -->
           <div class="board-col">
             <div class="section-head">
               <div>
-                <h2 id="boardHeading">Live Departure Board</h2>
+                <h2 id="boardHeading">Term-Break Departure Board</h2>
                 <p id="boardSummary" class="muted">Loading term-break corridor matches...</p>
               </div>
-              <button id="openAlertModalBtn" class="btn-outline" type="button">+ Watch Window</button>
+              <button id="openAlertModalBtn" class="btn-outline desktop-watch-btn" type="button">+ Watch Window</button>
             </div>
             <div id="ridesList" class="rides-stack" aria-live="polite"></div>
           </div>
 
-          <!-- Right / Sticky Column: Interactive Corridor Map -->
+          <!-- Sticky Column: Interactive Corridor Map -->
           <aside id="mapAside" class="map-col">
             <div class="map-card">
               <div class="map-head">
@@ -124,11 +152,15 @@
                   <strong id="statEta" class="mono-val">-- min</strong>
                 </div>
                 <div class="stat-cell">
-                  <span class="stat-label">Est. Cab Split</span>
+                  <span class="stat-label">Est. Split</span>
                   <strong id="statFare" class="mono-val">-- / rider</strong>
                 </div>
               </div>
-              <p class="map-footnote">Tap any ride card to trace its corridor and confirmable campus pickup gate.</p>
+              <div id="mapActionStrip" class="map-action-strip" hidden>
+                <button id="mapBackToBoardBtn" class="btn-ghost" type="button">← All Rides</button>
+                <button id="mapRequestSeatBtn" class="btn-primary" type="button">Request Seat</button>
+              </div>
+              <p class="map-footnote">Tap any hub pin on the map to filter From/To, or tap a ride card to trace its corridor.</p>
             </div>
           </aside>
         </div>
@@ -146,6 +178,13 @@
               <span class="no-pay-badge">Estimate Only · No Payments</span>
             </div>
 
+            <div id="postPreviewBanner" class="preview-banner">
+              <div>
+                <span class="stat-label">Route &amp; Split Estimate</span>
+                <strong id="postPreviewText" class="mono-val">Select hubs to preview distance &amp; split</strong>
+              </div>
+            </div>
+
             <form id="postRideForm" class="form-grid">
               <div class="field">
                 <label for="postOrigin">Starting Hub</label>
@@ -156,7 +195,7 @@
                 <select id="postDest" required></select>
               </div>
               <div class="field span-2">
-                <label for="postPickup">Exact Campus Pickup Point</label>
+                <label for="postPickup">Exact Campus Pickup Gate / Point</label>
                 <input id="postPickup" type="text" maxlength="80" placeholder="e.g. KP-7 Main Gate near Security Desk" required />
               </div>
               <div class="field">
@@ -184,8 +223,8 @@
                 <input id="postNotes" type="text" maxlength="160" placeholder="e.g. Taking Patia & Jaydev Vihar route, 2 trolley bags fit" />
               </div>
               <div class="field span-2">
-                <label for="postContact">Pickup Coordination Note (shown only after approval)</label>
-                <input id="postContact" type="text" maxlength="60" placeholder="e.g. Meet 10 mins early at gate; share PIN" />
+                <label for="postContact">Pickup Coordination Note (only visible after confirmation)</label>
+                <input id="postContact" type="text" maxlength="60" placeholder="e.g. Meet 10 mins early at gate; share Trip PIN" />
               </div>
               <div class="field span-2">
                 <label class="check-chip">
@@ -207,7 +246,7 @@
           <div class="panel-card">
             <div class="section-head">
               <div>
-                <span class="eyebrow">HOST APPROVALS &amp; JOIN STATUS</span>
+                <span class="eyebrow">HOST APPROVALS &amp; JOIN REQUESTS</span>
                 <h2>Ride Requests</h2>
               </div>
               <button id="refreshActivityBtn" class="btn-ghost" type="button">Refresh</button>
@@ -224,6 +263,48 @@
             </div>
             <div id="tripRecordsContainer" class="stack-gap"></div>
           </div>
+        </div>
+      </section>
+
+      <!-- TAB: SAFETY & HOW IT WORKS -->
+      <section id="tab-safety" class="tab-panel">
+        <div class="safety-grid">
+          <article class="panel-card">
+            <span class="eyebrow">HOW CORRIDOR MATCHING WORKS</span>
+            <h2>Stop Paying Full Cab Fares Alone</h2>
+            <ol class="guide-list">
+              <li><strong>Verified Campus Sign-In:</strong> Students verify with their campus account before posting or requesting seats.</li>
+              <li><strong>Term-Break Windows:</strong> Rides group into 4 departure windows so hostel peers leaving for the same train or flight find each other fast.</li>
+              <li><strong>Intermediate Stop Matching:</strong> Going from Patia to Jaydev Vihar? RideMesh projects your stops onto active Campus 25 → Airport/Station routes using AWS Location &amp; Python corridor geometry.</li>
+              <li><strong>No In-App Payments:</strong> Estimated per-rider splits help plan costs—actual auto/cab payment stays directly between riders and the driver.</li>
+            </ol>
+          </article>
+
+          <article class="panel-card">
+            <span class="eyebrow">CAMPUS SAFETY PROTOCOLS</span>
+            <h2>Built-In Trip Verification &amp; Reporting</h2>
+            <ul class="guide-list">
+              <li><strong>Private Trip Record &amp; PIN:</strong> Exact coordination notes and a 4-digit Trip PIN unlock only after the host confirms your seat atomically.</li>
+              <li><strong>Shareable Trip Pass:</strong> Copy or share your confirmed co-riders, pickup gate, and departure time with family or hostel friends before boarding.</li>
+              <li><strong>Women-Only Filter:</strong> One-tap filter for women hostel students travelling early morning or late night.</li>
+              <li><strong>One-Tap Report &amp; Live SOS:</strong> Every ride has a Report action and every Trip Record has an SOS button routed via Amazon SQS &amp; SNS.</li>
+            </ul>
+          </article>
+
+          <article class="panel-card span-all">
+            <span class="eyebrow">CLOUD ARCHITECTURE (EU-NORTH-1)</span>
+            <h2>Serverless AWS Pipeline</h2>
+            <div class="arch-pills">
+              <span class="tag">AWS Amplify Hosting</span>
+              <span class="tag">Amazon Cognito (JWT)</span>
+              <span class="tag">API Gateway HTTP API</span>
+              <span class="tag">AWS Lambda (Python 3.12)</span>
+              <span class="tag">Amazon DynamoDB (Single-Table + RouteCache)</span>
+              <span class="tag">Amazon Location Service</span>
+              <span class="tag">Amazon SQS + SNS</span>
+              <span class="tag">Amazon S3 Trip Archive</span>
+            </div>
+          </article>
         </div>
       </section>
     </main>
@@ -249,19 +330,29 @@
     </nav>
   </div>
 
-  <!-- MODAL: Auth (Cognito + 1-Click Demo Student) -->
+  <!-- MODAL: Auth (Demo Personas + Cognito Sign-In / Sign-Up / Sign-Out) -->
   <div id="authModal" class="modal-backdrop" hidden>
     <div class="modal-sheet" role="dialog" aria-modal="true" aria-labelledby="authModalTitle">
+      <div class="sheet-handle" aria-hidden="true"></div>
       <div class="modal-head">
-        <h3 id="authModalTitle">Campus Verification Sign-In</h3>
+        <h3 id="authModalTitle">Campus Account</h3>
         <button class="modal-close" data-close-modal="authModal" type="button" aria-label="Close">✕</button>
       </div>
-      <div class="modal-body">
-        <p class="muted">Verified campus accounts keep shared rides safe. Switch demo student personas instantly or sign in with your Cognito campus account.</p>
+      <div class="modal-body stack-gap">
+        <div id="signedInPanel" class="demo-box" hidden>
+          <div class="eyebrow">ACTIVE VERIFIED SESSION</div>
+          <p id="signedInSummary" class="muted"></p>
+          <button id="signOutBtn" class="btn-outline btn-lg" type="button">Sign Out</button>
+        </div>
 
         <div id="demoPersonasBox" class="demo-box">
-          <div class="eyebrow">INSTANT DEMO ACCOUNTS (FOR EVALUATION)</div>
+          <div class="eyebrow">INSTANT DEMO STUDENTS (FOR EVALUATION)</div>
           <div id="demoPersonaButtons" class="persona-grid"></div>
+        </div>
+
+        <div class="auth-mode-tabs">
+          <button id="showSignInTab" class="chip active" type="button">Sign In</button>
+          <button id="showSignUpTab" class="chip" type="button">New Student Sign Up</button>
         </div>
 
         <form id="cognitoLoginForm" class="stack-gap">
@@ -273,7 +364,36 @@
             <label for="loginPassword">Password</label>
             <input id="loginPassword" type="password" placeholder="Enter password" required />
           </div>
-          <button class="btn-primary" type="submit">Sign In with Cognito</button>
+          <button class="btn-primary btn-lg" type="submit">Sign In with Cognito</button>
+        </form>
+
+        <form id="cognitoSignUpForm" class="stack-gap" hidden>
+          <div class="field">
+            <label for="regName">Full Name</label>
+            <input id="regName" type="text" placeholder="e.g. Priya Sahoo" required />
+          </div>
+          <div class="field">
+            <label for="regHostel">Hostel / Block</label>
+            <input id="regHostel" type="text" placeholder="e.g. QC-4 or KP-7" required />
+          </div>
+          <div class="field">
+            <label for="regEmail">Campus Email</label>
+            <input id="regEmail" type="email" placeholder="roll@kiit.ac.in" required />
+          </div>
+          <div class="field">
+            <label for="regPassword">Password (8+ chars, upper, lower, number)</label>
+            <input id="regPassword" type="password" minlength="8" placeholder="Create password" required />
+          </div>
+          <button class="btn-primary btn-lg" type="submit">Create Campus Account</button>
+        </form>
+
+        <form id="cognitoConfirmForm" class="stack-gap" hidden>
+          <p class="muted">Enter the 6-digit verification code sent to your email.</p>
+          <div class="field">
+            <label for="confirmCode">Verification Code</label>
+            <input id="confirmCode" type="text" inputmode="numeric" placeholder="123456" required />
+          </div>
+          <button class="btn-emerald btn-lg" type="submit">Verify Email</button>
         </form>
       </div>
     </div>
@@ -282,6 +402,7 @@
   <!-- MODAL: Join Ride & Confirm Pickup Point -->
   <div id="joinModal" class="modal-backdrop" hidden>
     <div class="modal-sheet" role="dialog" aria-modal="true" aria-labelledby="joinModalTitle">
+      <div class="sheet-handle" aria-hidden="true"></div>
       <div class="modal-head">
         <h3 id="joinModalTitle">Confirm Pickup Point</h3>
         <button class="modal-close" data-close-modal="joinModal" type="button" aria-label="Close">✕</button>
@@ -304,6 +425,7 @@
   <!-- MODAL: Safety Report -->
   <div id="reportModal" class="modal-backdrop" hidden>
     <div class="modal-sheet" role="dialog" aria-modal="true" aria-labelledby="reportModalTitle">
+      <div class="sheet-handle" aria-hidden="true"></div>
       <div class="modal-head">
         <h3 id="reportModalTitle">Report Ride or Safety Issue</h3>
         <button class="modal-close" data-close-modal="reportModal" type="button" aria-label="Close">✕</button>
@@ -332,6 +454,7 @@
   <!-- MODAL: Watchlist Alert -->
   <div id="alertModal" class="modal-backdrop" hidden>
     <div class="modal-sheet" role="dialog" aria-modal="true" aria-labelledby="alertModalTitle">
+      <div class="sheet-handle" aria-hidden="true"></div>
       <div class="modal-head">
         <h3 id="alertModalTitle">Departure Window Alert</h3>
         <button class="modal-close" data-close-modal="alertModal" type="button" aria-label="Close">✕</button>

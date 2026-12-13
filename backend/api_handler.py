@@ -174,6 +174,8 @@ def lambda_handler(event: dict[str, Any], context: Any = None) -> dict[str, Any]
             rides = storage.list_rides()
             matched_rides = []
             for r in rides:
+                if r.get("status") == "CANCELLED":
+                    continue
                 if date_q and r["departureDate"] != date_q:
                     continue
                 if window_q and r["windowId"] != window_q:
@@ -319,6 +321,20 @@ def lambda_handler(event: dict[str, Any], context: Any = None) -> dict[str, Any]
             caller = extract_caller(event, required=True)
             ride_id, req_id = m_rej.group(1), m_rej.group(2)
             req = storage.reject_join_request(ride_id, req_id, caller["sub"])
+            return _response(event, 200, {"request": req})
+
+        # 8b. Host cancels ride
+        m_can = re.fullmatch(r"/rides/([a-zA-Z0-9_-]+)/cancel", path)
+        if method == "POST" and m_can:
+            caller = extract_caller(event, required=True)
+            ride = storage.cancel_ride(m_can.group(1), caller["sub"])
+            return _response(event, 200, {"ride": _sanitize_public_ride(ride, caller["sub"])})
+
+        # 8c. Rider withdraws pending join request
+        m_wd = re.fullmatch(r"/rides/([a-zA-Z0-9_-]+)/requests/([a-zA-Z0-9_-]+)/withdraw", path)
+        if method == "POST" and m_wd:
+            caller = extract_caller(event, required=True)
+            req = storage.withdraw_join_request(m_wd.group(1), m_wd.group(2), caller["sub"])
             return _response(event, 200, {"request": req})
 
         # 9. My activity (hosted rides + pending requests + confirmed Trip Records)

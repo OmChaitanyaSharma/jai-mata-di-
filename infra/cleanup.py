@@ -88,6 +88,15 @@ def main() -> None:
         except ClientError as exc:
             print(f"[WARN] CloudFront {dist_id}: {exc}")
 
+    # 3b. Amplify App (if used)
+    amp_id = state.get("amplifyAppId")
+    if amp_id:
+        try:
+            boto3.client("amplify", region_name=REGION).delete_app(appId=amp_id)
+            print(f"[DEL] Amplify App: {amp_id}")
+        except ClientError:
+            pass
+
     # 4. S3 Buckets
     for b in (f"{PREFIX}-web-{account_id}", f"{PREFIX}-receipts-{account_id}"):
         _empty_and_delete_bucket(s3, b)
