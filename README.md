@@ -16,7 +16,7 @@ Students leaving campus for Bhubaneswar Railway Station or BBI Airport often pay
 
 ## Architecture
 
-`mermaid
+```mermaid
 flowchart LR
     U[Student Browser] --> CF[CloudFront + S3 Static Web App]
     U -->|JWT Auth| COG[Amazon Cognito]
@@ -28,9 +28,9 @@ flowchart LR
     SQS --> L_WRK[AWS Lambda Worker]
     L_WRK --> SNS[Amazon SNS Alerts]
     L_API --> CW[CloudWatch Logs]
-`
+```
 
-## AWS Services Used (eu-north-1)
+## AWS Services Used (`eu-north-1`)
 
 - **Amazon S3 and Amazon CloudFront:** Serves the static frontend over HTTPS.
 - **Amazon Cognito:** Handles campus student sign-up, sign-in, and JWT verification.
@@ -42,18 +42,18 @@ flowchart LR
 
 ## Security Design
 
-- No .env files, AWS access keys, or credentials are stored in this repository.
-- Backend handlers derive caller identity exclusively from verified Cognito JWT claims (sub, email).
+- No `.env` files, AWS access keys, or credentials are stored in this repository.
+- Backend handlers derive caller identity exclusively from verified Cognito JWT claims (`sub`, `email`).
 - Seat updates use DynamoDB conditional writes to prevent overbooking races.
 - API Gateway enforces route throttling and restrictive CORS origins.
 
 ## Tech Stack
 
-- **Backend:** Python 3.12, oto3
+- **Backend:** Python 3.12, `boto3`
 - **Frontend:** HTML, CSS, JavaScript, Leaflet
-- **Infrastructure:** Python oto3 deployment scripts (infra/deploy.py, infra/cleanup.py)
+- **Infrastructure:** Python `boto3` deployment scripts (`infra/deploy.py`, `infra/cleanup.py`)
 
 ## Setup
 
-1. Configure AWS CLI locally (ws configure) for region eu-north-1 without storing credentials inside the repository.
-2. Deployment and run steps will be added once infra/deploy.py, ackend/, and rontend/ are implemented.
+1. Configure AWS CLI locally (`aws configure`) for region `eu-north-1` without storing credentials inside the repository.
+2. Deployment and run steps will be added once `infra/deploy.py`, `backend/`, and `frontend/` are implemented.
