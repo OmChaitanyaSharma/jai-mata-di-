@@ -1,22 +1,22 @@
 # RideMesh
 
-Campus ride-sharing board for hostel students and staff travelling to the station or airport during term breaks.
+Campus ride-sharing board for hostel students and staff travelling to the railway station or airport during term breaks.
 
 ## Problem
 
-Students leaving campus for Bhubaneswar Railway Station or BBI Airport often pay for separate cabs on the same corridor or coordinate through noisy group chats without pickup confirmation, route overlap matching, or safety reporting.
+Students leaving campus for Bhubaneswar Railway Station or BBI Airport often pay for separate cabs on the same corridor or coordinate in noisy group chats without pickup confirmation, route overlap matching, or safety reporting.
 
 ## Core Features
 
-- **Verified Campus Accounts:** Sign in via Amazon Cognito (with one-click demo access for evaluation).
+- **Verified Campus Accounts:** Sign in via Amazon Cognito (includes a pre-seeded demo student account for evaluation).
 - **Term-Break Departure Board:** Browse and filter rides grouped by date and departure window.
-- **Route Corridor Matching:** Match rides that share overlapping waypoints (not only identical start and end points), powered by Python matching logic and Amazon Location Service.
+- **Route Corridor Matching:** Match rides that share overlapping waypoints, not only identical start and end points, using Python matching logic and Amazon Location Service.
 - **Pickup Point Confirmation:** Select and confirm campus pickup points on an interactive map, with split-fare estimates (no in-app payments).
-- **Trip Record & Report Option:** Generate a shared trip record once matched and submit safety or incident reports stored in DynamoDB and routed via SQS/SNS.
+- **Trip Record and Report Option:** Create a shared trip record once matched and submit safety reports stored in DynamoDB and routed through SQS and SNS.
 
 ## Architecture
 
-```mermaid
+`mermaid
 flowchart LR
     U[Student Browser] --> CF[CloudFront + S3 Static Web App]
     U -->|JWT Auth| COG[Amazon Cognito]
@@ -28,24 +28,32 @@ flowchart LR
     SQS --> L_WRK[AWS Lambda Worker]
     L_WRK --> SNS[Amazon SNS Alerts]
     L_API --> CW[CloudWatch Logs]
-```
+`
 
-## AWS Services Used (`eu-north-1`)
+## AWS Services Used (eu-north-1)
 
-- **Amazon S3 & Amazon CloudFront:** Hosts the frontend web app over HTTPS.
-- **Amazon Cognito:** Manages verified campus student accounts and JWT authentication.
-- **Amazon API Gateway (HTTP API):** Exposes REST endpoints with JWT authorization and CORS.
-- **AWS Lambda (Python 3.12):** Runs route-overlap matching, fare-split calculations, trip records, and safety reports.
-- **Amazon DynamoDB:** Stores rides, join requests, trip records, reports, and cached route geometry.
-- **Amazon Location Service:** Calculates real route distance, duration, and coordinates between campus pickup points and station/airport destinations.
-- **Amazon SQS & Amazon SNS:** Handles asynchronous ride-match notifications and safety report alerts.
+- **Amazon S3 and Amazon CloudFront:** Serves the static frontend over HTTPS.
+- **Amazon Cognito:** Handles campus student sign-up, sign-in, and JWT verification.
+- **Amazon API Gateway (HTTP API):** Routes API calls with a Cognito JWT authorizer, throttling, and strict CORS.
+- **AWS Lambda (Python 3.12):** Runs route-corridor matching, fare-split estimates, atomic seat confirmation, trip records, and safety reports.
+- **Amazon DynamoDB:** Stores rides, join requests, trip records, safety reports, and cached route data.
+- **Amazon Location Service:** Computes route distance, duration, and coordinates between pickup points and destinations.
+- **Amazon SQS and Amazon SNS:** Processes asynchronous match alerts and safety notifications.
+
+## Security Design
+
+- No .env files, AWS access keys, or credentials are stored in this repository.
+- Backend handlers derive caller identity exclusively from verified Cognito JWT claims (sub, email).
+- Seat updates use DynamoDB conditional writes to prevent overbooking races.
+- API Gateway enforces route throttling and restrictive CORS origins.
 
 ## Tech Stack
 
-- **Backend:** Python 3.12, `boto3`
+- **Backend:** Python 3.12, oto3
 - **Frontend:** HTML, CSS, JavaScript, Leaflet
-- **Infrastructure:** Python `boto3` deployment scripts (`infra/deploy.py`, `infra/cleanup.py`)
+- **Infrastructure:** Python oto3 deployment scripts (infra/deploy.py, infra/cleanup.py)
 
 ## Setup
 
-Setup and deployment steps will be updated as backend, frontend, and infrastructure scripts are added.
+1. Configure AWS CLI locally (ws configure) for region eu-north-1 without storing credentials inside the repository.
+2. Deployment and run steps will be added once infra/deploy.py, ackend/, and rontend/ are implemented.

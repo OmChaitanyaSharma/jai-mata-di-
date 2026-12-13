@@ -1,11 +1,19 @@
-# Secrets and environment files
+# Secrets, credentials, and environment files (strictly excluded)
 .env
 .env.*
+*.env
+.env.local
+.env.production
+.env*.local
 *.pem
 *.key
 *.p12
+*.pfx
+*.crt
 credentials.json
 aws-exports.json
+*secrets*.json
+config.local.*
 .aws/
 
 # Python
@@ -19,10 +27,14 @@ dist/
 build/
 *.egg-info/
 .lambda_build/
+*.zip
 
 # Node / Frontend
 node_modules/
 frontend/dist/
 frontend/.vite/
+
+# Logs and OS files
+*.log
 .DS_Store
 Thumbs.db
