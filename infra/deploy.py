@@ -760,10 +760,70 @@ def upload_frontend(
         print(f"[+] Uploaded frontend assets to S3 website bucket ({web_bucket})")
 
 
+def fast_update(state: dict) -> None:
+    """Fast incremental update of Lambdas, API Gateway routes, Cognito demo creds, and frontend."""
+    region = state["region"]
+    api_url = state["apiUrl"]
+    site_url = state["siteUrl"]
+    pool_id = state["userPoolId"]
+    client_id = state["clientId"]
+    web_bucket = state["webBucket"]
+    hosting_kind = state["hostingKind"]
+    hosting_id = state["hostingId"]
+
+    zip_bytes = _zip_backend()
+    lam = boto3.client("lambda", region_name=region)
+    for fn in (state["apiLambda"], state["workerLambda"]):
+        lam.update_function_code(FunctionName=fn, ZipFile=zip_bytes)
+        lam.get_waiter("function_updated_v2").wait(FunctionName=fn)
+        print(f"[OK] Updated Lambda code: {fn}")
+
+    # Ensure any newly added API routes exist
+    apigw = boto3.client("apigatewayv2", region_name=region)
+    api_id = state["apiId"]
+    integ_id = apigw.get_integrations(ApiId=api_id)["Items"][0]["IntegrationId"]
+    auth_id = apigw.get_authorizers(ApiId=api_id)["Items"][0]["AuthorizerId"]
+    existing_routes = {r["RouteKey"] for r in apigw.get_routes(ApiId=api_id).get("Items", [])}
+    for key in (
+        "POST /rides/{rideId}/cancel",
+        "POST /rides/{rideId}/requests/{reqId}/withdraw",
+    ):
+        if key not in existing_routes:
+            apigw.create_route(
+                ApiId=api_id,
+                RouteKey=key,
+                Target=f"integrations/{integ_id}",
+                AuthorizationType="JWT",
+                AuthorizerId=auth_id,
+            )
+            print(f"[+] Added API route: {key}")
+
+    cog = boto3.client("cognito-idp", region_name=region)
+    demo_specs = [
+        ("aarav.2205123@kiit.ac.in", "Aarav Verma", "KP-7", "Aarav (KP-7)"),
+        ("ananya.2205488@kiit.ac.in", "Ananya Das", "QC-4", "Ananya (QC-4)"),
+    ]
+    demo_users = []
+    for email, name, hostel, label in demo_specs:
+        pwd = _random_demo_password()
+        cog.admin_set_user_password(UserPoolId=pool_id, Username=email, Password=pwd, Permanent=True)
+        demo_users.append({"email": email, "name": name, "hostel": hostel, "label": label, "password": pwd})
+
+    upload_frontend(region, hosting_kind, hosting_id, web_bucket, api_url, pool_id, client_id, demo_users)
+    print("\n=== FAST DEPLOYMENT COMPLETE ===")
+    print(f"Live URL: {site_url}")
+    print(f"API URL:  {api_url}")
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="Deploy RideMesh to AWS eu-north-1")
     parser.add_argument("--alert-email", default=None, help="Optional email for SNS safety/match alerts")
+    parser.add_argument("--fast", action="store_true", help="Fast update using deploy_state.local.json")
     args = parser.parse_args()
+
+    if args.fast and STATE_FILE.exists():
+        fast_update(json.loads(STATE_FILE.read_text(encoding="utf-8")))
+        return
 
     sts = boto3.client("sts", region_name=REGION)
     account_id = sts.get_caller_identity()["Account"]
