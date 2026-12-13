@@ -1,0 +1,28 @@
+# Secrets and environment files
+.env
+.env.*
+*.pem
+*.key
+*.p12
+credentials.json
+aws-exports.json
+.aws/
+
+# Python
+__pycache__/
+*.py[cod]
+*.pyo
+.venv/
+venv/
+.pytest_cache/
+dist/
+build/
+*.egg-info/
+.lambda_build/
+
+# Node / Frontend
+node_modules/
+frontend/dist/
+frontend/.vite/
+.DS_Store
+Thumbs.db
